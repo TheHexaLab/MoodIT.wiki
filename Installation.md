@@ -508,7 +508,7 @@ Ou télécharger le `.AppImage` :
 ## 2.1 Cloner le repository
 
 ```bash
-git clone https://github.com/MikeyPopIt/MoodIT.git
+git clone git@github.com:TheHexaLab/MoodIT.git
 cd MoodIT
 ```
 
