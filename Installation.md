@@ -565,6 +565,9 @@ MCP_SERVICE_PORT=8082
 
 POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
+
+PGADMIN_HOST=localhost
+PGADMIN_PORT=9090
 ```
 
 ### Générer un secret JWT sécurisé
