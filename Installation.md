@@ -615,7 +615,7 @@ ou
 docker-compose -f docker-compose-dev.yml up -d
 ```
 
-Si vous voulez arrêter les conteneurs de développement, exécutez la commande:
+### Arrêter les conteneurs de développement, exécutez la commande:
 
 ```bash
 docker compose -f docker-compose-dev.yml down -v
