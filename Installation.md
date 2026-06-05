@@ -610,7 +610,9 @@ cp .env .env.docker
 ```bash
 docker compose -f docker-compose-dev.yml up -d
 ```
+
 ou
+
 ```bash
 docker-compose -f docker-compose-dev.yml up -d
 ```
@@ -620,7 +622,9 @@ docker-compose -f docker-compose-dev.yml up -d
 ```bash
 docker compose -f docker-compose-dev.yml down -v
 ```
+
 ou
+
 ```bash
 docker-compose -f docker-compose-dev.yml down -v
 ```
