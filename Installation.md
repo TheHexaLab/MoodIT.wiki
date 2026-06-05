@@ -608,13 +608,21 @@ cp .env .env.docker
 ### Démarrer les conteneurs de développement
 
 ```bash
-docker compose -f .\docker-compose-dev.yml up -d
+docker compose -f docker-compose-dev.yml up -d
+```
+ou
+```bash
+docker-compose -f docker-compose-dev.yml up -d
 ```
 
 Si vous voulez arrêter les conteneurs de développement, exécutez la commande:
 
 ```bash
-docker compose -f .\docker-compose-dev.yml down -v
+docker compose -f docker-compose-dev.yml down -v
+```
+ou
+```bash
+docker-compose -f docker-compose-dev.yml down -v
 ```
 
 ### Vérifier que le conteneur fonctionne
