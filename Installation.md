@@ -605,10 +605,16 @@ cp .env .env.docker
 
 ## Base de données PostgreSQL
 
-### Démarrer le conteneur
+### Démarrer les conteneurs de développement
 
 ```bash
-docker run -d --name moodit_postgres -e POSTGRES_DB=moodit_db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=ton_mot_de_passe -p 5432:5432 postgres
+docker compose -f .\docker-compose-dev.yml up -d
+```
+
+Si vous voulez arrêter les conteneurs de développement, exécutez la commande:
+
+```bash
+docker compose -f .\docker-compose-dev.yml down -v
 ```
 
 ### Vérifier que le conteneur fonctionne
