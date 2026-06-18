@@ -12,16 +12,16 @@ Documentation technique du système d'authentification de MoodIT : comment il fo
 
 ```
                          ┌─────────────────────────────────────────────┐
-   Navigateur            │                  GATEWAY (8080)              │
+   Navigateur            │                GATEWAY (8080)               │
    (frontend 5173)       │                                             │
-        │                │            JwtAuthFilter                     │
-        │  HTTP          │            (valide le token)                 │
-        └───────────────►│                  │                          │
-                         │                  ▼                          │
-                         │  routes publiques     /auth/validate ───────┼──► AUTH-SERVICE (8083)
+        │                │                 JwtAuthFilter               │
+        │  HTTP          │               (valide le token)             │
+        └───────────────►│                       │                     │
+                         │                       ▼                     │
+                         │    routes publiques       /auth/validate ───┼──► AUTH-SERVICE (8083)
                          │  (login, register…)                         │        │
                          └─────────────────────────────────────────────┘        │
-                                                                                 ▼
+                                                                                ▼
                                                                          PostgreSQL (5432)
 ```
 
