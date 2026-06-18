@@ -1039,34 +1039,38 @@ Récupère le token renvoyé par /auth/verify-2fa, puis dans Swagger clique Auth
 
 9. Réponses d'erreur par endpoint
 
-▎ Codes renvoyés par l'auth-service (corps JSON { "message": "..." }).
+Codes renvoyés par l'auth-service (corps JSON { "message": "..." }).
 
-┌──────────────────────┬──────────────┬──────────────────────────────────────────────────────────────────────────┐
-│       Endpoint       │  ✅ Succès   │                            Erreurs possibles                             │
-├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
-│                      │              │ 400 champs invalides · 403 domaine non autorisé (hors @usherbrooke.ca) · │
-│ POST /auth/register  │ 200          │  409 email ou username déjà pris · 429 cooldown 60 s / plafond de 5      │
-│                      │              │ renvois                                                                  │
-├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
-│ POST                 │ 200          │ 400 code invalide, expiré, ou trop de tentatives (≥ 5) · 409             │
-│ /auth/verify-email   │              │ email/username déjà confirmé entre-temps                                 │
-├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
-│ POST /auth/login     │ 200 (token   │ 400 champs invalides · 401 email inconnu ou mauvais mot de passe · 429   │
-│                      │ null)        │ compte bloqué 15 min (trop de codes 2FA erronés)                         │
-├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
-│ POST                 │ 200 (renvoie │ 400 code invalide ou expiré · 429 trop de tentatives → blocage 15 min    │
-│ /auth/verify-2fa     │  le JWT)     │                                                                          │
-├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
-│ POST                 │ 200          │ 400 aucune inscription/connexion en cours, ou aucun code à renvoyer ·    │
-│ /auth/resend-code    │              │ 429 cooldown / blocage actif                                             │
-└──────────────────────┴──────────────┴──────────────────────────────────────────────────────────────────────────┘
+- POST /auth/register
+  - ✅ 200 — inscription créée, code envoyé par courriel
+  - 400 — champs invalides
+  - 403 — domaine non autorisé (hors @usherbrooke.ca)
+  - 409 — email ou username déjà pris
+  - 429 — cooldown de 60 s ou plafond de 5 renvois dépassé
+- POST /auth/verify-email
+  - ✅ 200 — email confirmé, compte créé
+  - 400 — code invalide, expiré, ou trop de tentatives (≥ 5)
+  - 409 — email/username déjà confirmé entre-temps
+- POST /auth/login
+  - ✅ 200 — mot de passe OK, code 2FA envoyé (token null à ce stade)
+  - 400 — champs invalides
+  - 401 — email inconnu ou mauvais mot de passe
+  - 429 — compte bloqué 15 min (trop de codes 2FA erronés)
+- POST /auth/verify-2fa
+  - ✅ 200 — renvoie le JWT
+  - 400 — code invalide ou expiré
+  - 429 — trop de tentatives → blocage 15 mi
+- POST /auth/resend-code
+  - ✅ 200 — code renvoyé
+  - 400 — aucune inscription/connexion en co
+  - 429 — cooldown ou blocage actif
 
 Note sur le 429 selon le point d'entrée
 
 - Via Swagger (port 8083, auth-service direct) : les 429 viennent du throttle par email (cooldown/plafond) et du verrou 2FA de 15 min.
-- Via le gateway (port 8080) : s'ajoute le rate limit par IP (5/min sur register/verify/resend, 10/min sur login) → 429 + en-tête Retry-After: 60.
+- Via le gateway (port 8080) : s'ajoute le rate limit par IP (5/min sur register/verify/resend, 10/min sur login) →
+429 + en-tête Retry-After: 60.
 
----
 
 Pour toute question :
 
