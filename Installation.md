@@ -930,7 +930,141 @@ Résultat attendu :
 | Auth Service | `Service d'authentification fonctionnel!` |
 | Core Service + BD | `Core + BD fonctionnels!` |
 
+
 > 💡 Si un service est inaccessible, le message `Erreur: impossible de joindre le service` s'affichera en rouge.
+
+---
+
+Installation — auth-service & gateway
+
+▎ Prérequis : avoir déjà suivi le wiki de base (repo cloné, etc.).
+
+1. Outils à installer
+
+- [ ] JDK 25 (Eclipse Temurin / Adoptium). Les deux services ciblent JavaLanguageVersion 25.
+  - Vérifier : java -version → doit afficher 25.
+- [ ] Docker Desktop (avec Docker Compose) — pour PostgreSQL 16 + pgAdmin.
+  - Vérifier : docker --version et docker compose version.
+- [ ] IntelliJ IDEA (recommandé) avec :
+  - [ ] Plugin Lombok (intégré aux versions récentes).
+  - [ ] Annotation processing activé : Settings → Build, Execution, Deployment → Compiler → Annotation Processors → Enable annotation processing. (Sinon les entités/DTO Lombok ne compilent pas.)
+- [ ] Gradle : rien à installer — utiliser le wrapper fourni (./gradlew / .\gradlew.bat). Il télécharge automatiquement toutes les dépendances (Spring Boot 4.0.6, JJWT, Bucket4j, Caffeine, driver PostgreSQL, Spring Cloud Gateway…).
+
+2. Configuration des variables d'environnement
+
+- [ ] Copier le modèle : cp .env.example .env (à la racine du projet).
+- [ ] Générer un JWT_SECRET (≥ 256 bits) : openssl rand -base64 64 → coller dans .env.
+  - ⚠️ Le même JWT_SECRET est partagé par le gateway et l'auth-service (le .env unique s'en charge).
+- [ ] Générer un APP_SECURITY_PEPPER : openssl rand -base64 64 → coller dans .env.
+- [ ] Renseigner les accès SMTP Gmail (MAIL_USERNAME / MAIL_PASSWORD) — voir étape 3.
+- [ ] Vérifier POSTGRES_* (valeurs par défaut OK pour le dev).
+
+3. Mot de passe d'application Gmail (pour les courriels de vérification / 2FA)
+
+▎ Un mot de passe Gmail normal ne fonctionne pas ; il faut un app password (16 caractères).
+
+- [ ] Activer la validation en 2 étapes sur le compte Google utilisé.
+- [ ] Aller dans Compte Google → Sécurité → Mots de passe des applications.
+- [ ] Générer un mot de passe → copier les 16 caractères (sans espaces) dans MAIL_PASSWORD.
+- [ ] Mettre l'adresse du compte dans MAIL_USERNAME.
+
+4. Base de données
+
+- [ ] Démarrer Postgres + pgAdmin : docker compose -f docker-compose-dev.yml up -d
+  - Le schéma et les données de départ sont chargés automatiquement depuis init.sql (au premier démarrage du volume).
+- [ ] (Optionnel) pgAdmin : http://localhost:9090 — login admin@admin.com / admin.
+- [ ] ⚠️ Si tu modifies init.sql plus tard, recrée le volume : docker compose -f docker-compose-dev.yml down -v puis up -d.
+
+5. Lancer les services
+
+- [ ] Démarrer auth-service : cd auth-service && ./gradlew bootRun (ou via IntelliJ).
+- [ ] Démarrer gateway : cd gateway && ./gradlew bootRun.
+- [ ] Ports par défaut : gateway 8080, auth-service 8083, Postgres 5432, pgAdmin 9090.
+
+6. Vérifier que tout marche
+
+- [ ] Doc API (Swagger) de l'auth-service : http://localhost:8083/swagger-ui.html.
+- [ ] Lancer les tests : ./gradlew test dans auth-service/ puis gateway/.
+
+7. Lancer les tests
+
+Depuis la racine du projet. Les 3 services backend sont des modules Gradle indépendants.
+
+macOS / Linux (bash) :
+(cd auth-service && ./gradlew test)
+(cd gateway      && ./gradlew test)
+(cd core-service && ./gradlew test)
+
+Windows (PowerShell) :
+cd auth-service; .\gradlew.bat test; cd ..
+cd gateway;      .\gradlew.bat test; cd ..
+cd core-service; .\gradlew.bat test; cd ..
+
+- Cherche BUILD SUCCESSFUL.
+- Sous PowerShell, utilise .\gradlew.bat (pas ./gradlew).
+
+8. Tester les endpoints (Swagger)
+
+Swagger UI de l'auth-service : http://localhost:8083/swagger-ui.html.
+
+▎ ⚠️ Les utilisateurs de départ (admin, rosie1234, mich1234) ont un faux hash de mot de passe → ils ne peuvent pas se connecter. Pour tester, inscris un nouvel utilisateur.
+▎ Le domaine de l'email doit être un établissement autorisé : @usherbrooke.ca.
+
+Parcours complet (dans l'ordre)
+
+1. POST /auth/register — crée une inscription en attente et envoie un code par courriel.
+{
+  "username": "rkarine",
+  "firstName": "Karine",
+  "lastName": "Roussel",
+  "email": "karine.roussel@usherbrooke.ca",
+  "password": "Sup3rPass!"
+}
+
+2. POST /auth/verify-email — confirme l'email avec le code reçu (crée le compte dans user_).
+{ "email": "karine.roussel@usherbrooke.ca", "code": "123456" }
+
+3. POST /auth/login — mot de passe validé → envoie un code 2FA (le token est null à ce stade).
+{ "email": "karine.roussel@usherbrooke.ca", "password": "Sup3rPass!" }
+
+4. POST /auth/verify-2fa — valide le code 2FA et renvoie enfin le JWT.
+{ "email": "karine.roussel@usherbrooke.ca", "code": "123456" }
+
+5. POST /auth/resend-code (si besoin) — renvoie un code. mode = "email" (inscription) ou "2fa" (connexion).
+{ "email": "karine.roussel@usherbrooke.ca", "mode": "2fa" }
+
+Utiliser le token
+
+Récupère le token renvoyé par /auth/verify-2fa, puis dans Swagger clique Authorize 🔒 et colle-le (Bearer <token>) pour appeler les routes protégées.
+
+9. Réponses d'erreur par endpoint
+
+▎ Codes renvoyés par l'auth-service (corps JSON { "message": "..." }).
+
+┌──────────────────────┬──────────────┬──────────────────────────────────────────────────────────────────────────┐
+│       Endpoint       │  ✅ Succès   │                            Erreurs possibles                             │
+├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
+│                      │              │ 400 champs invalides · 403 domaine non autorisé (hors @usherbrooke.ca) · │
+│ POST /auth/register  │ 200          │  409 email ou username déjà pris · 429 cooldown 60 s / plafond de 5      │
+│                      │              │ renvois                                                                  │
+├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
+│ POST                 │ 200          │ 400 code invalide, expiré, ou trop de tentatives (≥ 5) · 409             │
+│ /auth/verify-email   │              │ email/username déjà confirmé entre-temps                                 │
+├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
+│ POST /auth/login     │ 200 (token   │ 400 champs invalides · 401 email inconnu ou mauvais mot de passe · 429   │
+│                      │ null)        │ compte bloqué 15 min (trop de codes 2FA erronés)                         │
+├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
+│ POST                 │ 200 (renvoie │ 400 code invalide ou expiré · 429 trop de tentatives → blocage 15 min    │
+│ /auth/verify-2fa     │  le JWT)     │                                                                          │
+├──────────────────────┼──────────────┼──────────────────────────────────────────────────────────────────────────┤
+│ POST                 │ 200          │ 400 aucune inscription/connexion en cours, ou aucun code à renvoyer ·    │
+│ /auth/resend-code    │              │ 429 cooldown / blocage actif                                             │
+└──────────────────────┴──────────────┴──────────────────────────────────────────────────────────────────────────┘
+
+Note sur le 429 selon le point d'entrée
+
+- Via Swagger (port 8083, auth-service direct) : les 429 viennent du throttle par email (cooldown/plafond) et du verrou 2FA de 15 min.
+- Via le gateway (port 8080) : s'ajoute le rate limit par IP (5/min sur register/verify/resend, 10/min sur login) → 429 + en-tête Retry-After: 60.
 
 ---
 
