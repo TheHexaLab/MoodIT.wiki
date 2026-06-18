@@ -1071,6 +1071,24 @@ Note sur le 429 selon le point d'entrée
 - Via le gateway (port 8080) : s'ajoute le rate limit par IP (5/min sur register/verify/resend, 10/min sur login) →
 429 + en-tête Retry-After: 60.
 
+10. Accès dev (pgAdmin + profil dev)
+
+▎ ⚠️ Tout ce qui suit est réservé au développement local. À ne jamais activer/exposer en production.
+
+pgAdmin (console base de données)
+
+- URL : http://localhost:9090
+- Login console : admin@admin.com / admin (valeurs par défaut de docker-compose-dev.yml)
+- Le serveur « MoodIT » est pré-configuré (via servers.json) : il pointe sur la base moodit_db avec l'utilisateur postgres.
+- À la 1ʳᵉ connexion au serveur, pgAdmin demande le mot de passe Postgres → c'est le POSTGRES_PASSWORD de ton .env (utilisateur postgres).
+- Permet de parcourir les tables, exécuter du SQL, inspecter/modifier les données.
+
+Profil dev
+
+Avec SPRING_PROFILES_ACTIVE=dev (déjà dans .env.example) :                                                            - Raccourci de vérification sans courriel : (classe AuthDevController, @Profile("dev"))promeut une inscription en attente en vrai compte sans avoir à recevoir le code par email. Idéal si le SMTP n'est pas configuré.
+  - Exemple : après un POST /auth/register avec username = rkarine, appeler POST /auth/verify/rkarine.
+- Active aussi les logs DEBUG de l'auth-serv
+- Cet endpoint n'existe pas en production.
 
 Pour toute question :
 
