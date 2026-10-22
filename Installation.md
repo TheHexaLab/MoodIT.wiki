@@ -1,7 +1,11 @@
 # Guide d'installation — MoodIT
 
-> **Temps estimé :** 20–30 minutes  
-> Sélectionner la section correspondant à votre système d'exploitation.
+> **Temps estimé :** 30–45 minutes
+> Sélectionner la section correspondant à votre système d'exploitation, puis suivre la [configuration commune](#2-configuration-commune).
+>
+> Page à jour pour la branche `feature/voice-chat-prototype` (7 services Spring Boot + frontend). Le vocal n'est pas encore fusionné dans `main` ([#42](https://github.com/TheHexaLab/MoodIT/issues/42)) : sur `main`, `voice-service` et LiveKit sont absents.
+>
+> Voir aussi : [Architecture](Architecture) · [Base de données](Base-de-données) · [Tests et CI](Tests-et-CI) · [Déploiement](Déploiement)
 
 ---
 
@@ -12,11 +16,24 @@
    2. [macOS](#12-macos)
    3. [Linux (Ubuntu / Debian)](#13-linux-ubuntu--debian)
 2. [Configuration commune](#2-configuration-commune)
-3. [Lancer les services](#3-lancer-les-services)
-4. [Configuration IntelliJ](#4-configuration-intellij)
-5. [Vérification complète](#5-vérification-complète)
+3. [Infrastructure de développement (Docker)](#3-infrastructure-de-développement-docker)
+4. [Base de données : schéma et migrations](#4-base-de-données--schéma-et-migrations)
+5. [Lancer les services](#5-lancer-les-services)
+6. [Configuration IntelliJ](#6-configuration-intellij)
+7. [Composants optionnels](#7-composants-optionnels)
+8. [Vérification complète](#8-vérification-complète)
 
 ---
+
+## Versions de référence
+
+| Outil | Version | Source |
+|---|---|---|
+| JDK | 25 (Temurin) | `toolchain { languageVersion = JavaLanguageVersion.of(25) }` dans chaque `*/build.gradle.kts` ; images `eclipse-temurin:25-*` |
+| Spring Boot | 4.0.6 | `*/build.gradle.kts` |
+| Node.js | 22 LTS recommandé | CI : `node-version: '22'` (`.github/workflows/tests.yml`). Les images Docker buildent avec `node:20-alpine` (`frontend/Dockerfile`, étape `jsvendor` de `execution-service/Dockerfile`) |
+| PostgreSQL | 16 | `image: postgres:16` (`docker-compose-dev.yml`, `docker-compose-hetzner.yml`, CI) |
+| LiveKit | v1.13.9 | `livekit/livekit-server:v1.13.9` (`docker-compose-dev.yml`) |
 
 # 1. Installation selon le système d'exploitation
 
@@ -512,6 +529,12 @@ git clone git@github.com:TheHexaLab/MoodIT.git
 cd MoodIT
 ```
 
+Pour travailler sur le vocal, se placer sur la branche du prototype :
+
+```bash
+git checkout feature/voice-chat-prototype
+```
+
 ---
 
 ## 2.2 Installer les dépendances du frontend
@@ -532,55 +555,62 @@ cd ..
 cp .env.example .env
 ```
 
-### Modifier les variables
+Chaque service Spring lit ce fichier via `spring.config.import=optional:file:../.env[.properties]` (dans son `application.properties`) : le chemin est **relatif au dossier du service**, il faut donc lancer chaque service depuis son propre dossier (c'est le cas avec IntelliJ ouvert sur le dossier du service ou `./gradlew bootRun` lancé dans ce dossier). Le frontend lit aussi `GATEWAY_HOST` / `GATEWAY_PORT` de ce fichier (`loadEnv(mode, '../', '')` dans `frontend/vite.config.ts`).
 
-```env
-# Copier ce fichier en .env et remplir les valeurs
-# Ne JAMAIS committer .env dans le repo
+> ⚠️ Ne jamais committer `.env` ni `.env.docker` (ignorés par `.gitignore` : `.env`, `.env.*`, sauf `.env.example`).
+>
+> ⚠️ Les secrets (JWT, pepper) doivent tenir sur une seule ligne.
 
-# PostgreSQL
-POSTGRES_DB=moodit_db
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=changez_moi
+### Variables de `.env.example`
 
-# JWT — générer avec: openssl rand -base64 64
-JWT_SECRET=remplacer_par_un_secret_aleatoire_min_256_bits
-JWT_EXPIRATION_MS=604800000
+| Variable | Valeur d'exemple | Rôle |
+|---|---|---|
+| `POSTGRES_DB` | `moodit_db` | Nom de la base créée par le conteneur Postgres et utilisée par tous les services avec BD |
+| `POSTGRES_USER` | `postgres` | Utilisateur Postgres |
+| `POSTGRES_PASSWORD` | `changez_moi` | Mot de passe Postgres |
+| `JWT_SECRET` | — | Secret HMAC des JWT de session (auth-service, gateway, core-service). Générer avec `openssl rand -base64 64` |
+| `JWT_EXPIRATION_MS` | `604800000` | Durée de vie du JWT (7 jours). Sert aussi à dériver le `Max-Age` du cookie (auth-service) |
+| `APP_SECURITY_PEPPER` | — | Pepper ajouté au mot de passe avant BCrypt ; clé HMAC des codes 2FA/vérification (auth-service) |
+| `SPRING_PROFILES_ACTIVE` | `dev` | Profil Spring. `dev` en local ; `prod` en déploiement |
+| `DEV_FIXED_2FA_CODE` | commenté (`000000`) | Code 2FA fixe, **dev seulement** (voir [2.4](#24-code-2fa-fixe-dev-uniquement)) |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | — | Compte SMTP Gmail (mot de passe d'application de 16 caractères) pour les codes de vérification / 2FA (`spring.mail.*` de auth-service) |
+| `LLM_API_KEY` | `ollama` | Clé du LLM de mcp-service. Doit être non vide (placeholder `ollama` pour Ollama local) |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_MS` | commentés | Pour pointer un Ollama de l'hôte hors Docker (voir [7.3](#73-analyse-mcp-llm)) |
+| `INTERNAL_TOKEN` | — | Jeton partagé des appels service-à-service (`/internal/**`) : core, mcp, auth, execution, voice. Doit être **identique** pour tous |
+| `FRONTEND_HOST` / `FRONTEND_PORT` | `localhost` / `5173` | Hôte et port du frontend |
+| `FRONT_ORIGIN` | `http://localhost:5173` | Origine navigateur autorisée à ouvrir le WebSocket (anti-CSWSH, gateway) |
+| `GATEWAY_HOST` / `GATEWAY_PORT` | `localhost` / `8080` | Gateway (point d'entrée unique) |
+| `CORE_SERVICE_HOST` / `CORE_SERVICE_PORT` | `localhost` / `8081` | core-service |
+| `MCP_SERVICE_HOST` / `MCP_SERVICE_PORT` | `localhost` / `8082` | mcp-service |
+| `AUTH_SERVICE_HOST` / `AUTH_SERVICE_PORT` | `localhost` / `8083` | auth-service |
+| `PERMISSION_SERVICE_HOST` / `PERMISSION_SERVICE_PORT` | `localhost` / `8084` | permission-service |
+| `EXEC_SERVICE_HOST` / `EXEC_SERVICE_PORT` | `localhost` / `8085` | execution-service |
+| `VOICE_SERVICE_HOST` / `VOICE_SERVICE_PORT` | `localhost` / `8086` | voice-service |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres |
+| `PGADMIN_HOST` / `PGADMIN_PORT` | `localhost` / `9090` | pgAdmin (port publié par `docker-compose-dev.yml`) |
 
-# Pepper (ajouté au mot de passe avant le hash BCrypt) — générer avec: openssl rand -base64 64
-APP_SECURITY_PEPPER=une_valeur_longue_et_aleatoire_ici
+### Variables lues par le code mais absentes de `.env.example`
 
-# App
-SPRING_PROFILES_ACTIVE=dev
+Toutes ont une valeur par défaut dans les `application.properties` ; à ajouter dans `.env` seulement si nécessaire.
 
-# Mail (Gmail SMTP) — requis pour les codes de vérification / 2FA
-MAIL_USERNAME=votre_email@domaine.com
-MAIL_PASSWORD=votre_mot_de_passe(16caract)
+| Variable | Défaut | Service | Rôle |
+|---|---|---|---|
+| `VOICE_ENABLED` | `false` | core-service (`moodit.voice.enabled`) | Active la présence vocale et l'annuaire des clés d'appareil (vocal chiffré) |
+| `LIVEKIT_URL` | `ws://localhost:7880` | voice-service | URL publique du SFU renvoyée au navigateur |
+| `LIVEKIT_API_URL` | `http://localhost:7880` | voice-service | API serveur LiveKit (éjection des appareils révoqués) |
+| `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | `devkey` / `dev-livekit-secret-change-me-32bytes-min` | voice-service, conteneur `livekit` | Clé/secret signant les JoinToken. Le secret doit faire ≥ 32 octets |
+| `VOICE_TOKEN_TTL` | `21600` | voice-service | TTL du JoinToken (s) |
+| `PISTON_URL` | `http://localhost:2000` | execution-service | URL de l'API Piston |
+| `PISTON_RUN_TIMEOUT_MS` / `PISTON_COMPILE_TIMEOUT_MS` / `PISTON_HTTP_TIMEOUT_MS` | `3000` / `10000` / `20000` | execution-service | Limites d'exécution |
+| `SQL_MAX_DUMP_CHARS` | `524288` | execution-service | Taille max du dump SQL entre les 2 phases |
+| `COOKIE_SECURE` | `false` (dev), `true` (prod) | auth-service | Attribut `Secure` du cookie de session |
+| `ALLOW_LEGACY_TOKEN` | `true` | gateway | Accepte un JWT hors cookie (`Authorization: Bearer`, `?token=`) — utile pour Bruno. Forcé à `false` en prod |
+| `VITE_VOICE_ENABLED` | — | frontend | En dev, l'UI vocale est affichée sauf si `false` ; en build de prod, masquée sauf si `true` (`frontend/src/services/voiceApi.ts`) |
+| `VITE_WS_URL` | même origine + `/ws` | frontend | Surcharge l'URL du WebSocket (`frontend/src/services/appSocket.ts`) |
 
-# Services
-FRONTEND_HOST=localhost
-FRONTEND_PORT=5173
+> 💡 `docker-compose-dev.yml` interpole `${LIVEKIT_API_KEY}` et `${LIVEKIT_API_SECRET}` pour le conteneur `livekit` : si elles ne sont pas dans `.env`, LiveKit démarre avec des clés vides et le vocal ne fonctionne pas. Pour le vocal en local, ajouter dans `.env` la même paire que celle que verra voice-service (par exemple les valeurs de repli ci-dessus) et `VOICE_ENABLED=true`.
 
-GATEWAY_HOST=localhost
-GATEWAY_PORT=8080
-
-CORE_SERVICE_HOST=localhost
-CORE_SERVICE_PORT=8081
-
-AUTH_SERVICE_HOST=localhost
-AUTH_SERVICE_PORT=8083
-
-MCP_SERVICE_HOST=localhost
-MCP_SERVICE_PORT=8082
-
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-
-PGADMIN_HOST=localhost
-PGADMIN_PORT=9090
-```
-
-### Générer un secret JWT sécurisé
+### Générer un secret sécurisé
 
 Linux / macOS :
 
@@ -594,140 +624,182 @@ Windows PowerShell :
 [Convert]::ToBase64String((1..64 | ForEach-Object { Get-Random -Maximum 256 }))
 ```
 
-### Faire une copie de vos variables d'environnement pour Docker
-
-```bash
-cp .env .env.docker
-```
-
-
-> 💡 Un fichier `.env.docker` sera utilisé lors du déploiement avec Docker Compose.
-> Il est identique au `.env` mais les variables `_HOST` pointent vers les noms
-> des conteneurs Docker plutôt que `localhost`. Assurez-vous de bien remplir `.env.docker` en conséquence!
->
-> ⚠️ Ne jamais committer `.env` et `.env.docker`.
->
-> ⚠️ Le secret JWT doit tenir sur une seule ligne.
+> 💡 `.env.docker` (variables `_HOST` = noms des conteneurs) ne sert qu'aux compose de production. Son modèle est `deploy/env.docker.example` — voir [Déploiement](Déploiement).
 
 ---
 
-# 3. Lancer les services
+## 2.4 Code 2FA fixe (dev uniquement)
 
-## Base de données PostgreSQL
+Pour se connecter sans boîte courriel (tests manuels, Playwright), auth-service accepte un code 2FA fixe :
 
-### Démarrer les conteneurs de développement
+```env
+SPRING_PROFILES_ACTIVE=dev
+DEV_FIXED_2FA_CODE=000000
+```
+
+- Propriété Spring : `moodit.auth.dev-fixed-2fa-code=${DEV_FIXED_2FA_CODE:}` (`auth-service/src/main/resources/application.properties`), vide = désactivé.
+- Classe : `auth-service/src/main/java/com/moodit/auth_service/config/DevFixedTwoFactorCode.java`.
+- Seul le **code** change : écran 2FA, plafond d'essais, verrou et hash HMAC restent ceux de la prod.
+- Garde-fou : si la propriété est renseignée **et** que le profil `dev` n'est pas actif (ou que `prod` l'est aussi), auth-service **refuse de démarrer** (`IllegalStateException`). Le code doit faire exactement 6 chiffres. Couvert par `DevFixedTwoFactorCodeTest`.
+
+> ⚠️ Ne jamais définir `DEV_FIXED_2FA_CODE` dans `.env.docker`.
+
+> 💡 Sous le profil `dev`, auth-service expose aussi `GET /auth/verify/{username}` (`AuthDevController`, `@Profile("dev")`), qui confirme une inscription en attente sans code courriel.
+
+---
+
+# 3. Infrastructure de développement (Docker)
+
+`docker-compose-dev.yml` ne démarre **que l'infrastructure** ; les services Spring et le frontend tournent sur l'hôte.
+
+| Conteneur | Image | Port(s) hôte | Rôle |
+|---|---|---|---|
+| `moodit_postgres` | `postgres:16` | `${POSTGRES_PORT}` → 5432 | Base de données. Monte `./init.sql` dans `docker-entrypoint-initdb.d` (exécuté sur volume vierge seulement). Fuseau `America/Toronto` |
+| `moodit_pgadmin` | `dpage/pgadmin4` | `${PGADMIN_PORT}` → 80 | Interface web. Identifiants : `admin@admin.com` / `admin`. Serveur préconfiguré via `servers.json` (hôte `postgres`) |
+| `moodit_livekit` | `livekit/livekit-server:v1.13.9` | 7880 (signalisation), 7881/tcp (repli ICE), 7882/udp (média) | SFU vocal. Config `deploy/livekit.yaml` (`node_ip: 127.0.0.1`, valable pour un test sur la machine locale seulement). Retirable : aucun autre conteneur n'en dépend |
+
+Piston (exécution de code) et Ollama (LLM) ne sont **pas** dans le compose de dev — voir [Composants optionnels](#7-composants-optionnels).
+
+### Démarrer
 
 ```bash
 docker compose -f docker-compose-dev.yml up -d
 ```
 
-ou
+### Arrêter
 
 ```bash
-docker-compose -f docker-compose-dev.yml up -d
+docker compose -f docker-compose-dev.yml down
 ```
 
-### Arrêter les conteneurs de développement
+> ⚠️ `down -v` supprime aussi les volumes (`postgres_data`, `pgadmin_data`) : la base est recréée à partir de `init.sql` au prochain `up`. Pratique pour repartir de zéro, mais toutes les données locales sont perdues.
 
-```bash
-docker compose -f docker-compose-dev.yml down -v
-```
-
-ou
-
-```bash
-docker-compose -f docker-compose-dev.yml down -v
-```
-
-### Vérifier que le conteneur fonctionne
+### Vérifier
 
 ```bash
 docker ps
 ```
 
-Résultat attendu :
+Résultat attendu (extrait) :
 
 ```text
-CONTAINER ID   IMAGE         STATUS         PORTS
-xxxxxxxxxxxx   postgres:17   Up X seconds   0.0.0.0:5432->5432/tcp
+IMAGE                            STATUS         PORTS
+postgres:16                      Up (healthy)   0.0.0.0:5432->5432/tcp
+dpage/pgadmin4                   Up             0.0.0.0:9090->80/tcp
+livekit/livekit-server:v1.13.9   Up             0.0.0.0:7880-7881->7880-7881/tcp, 0.0.0.0:7882->7882/udp
 ```
 
 ---
 
-# 4. Configuration IntelliJ
+# 4. Base de données : schéma et migrations
 
-> ⚠️ Quatres fenêtres IntelliJ sont nécessaires :
->
-> - une pour le service central (core-service)
-> - une pour le service d'authentification (auth-service)
-> - une pour le service de passerelle (gateway)
-> - une pour le frontend
->
-> Cela permet aux plugins et inspections de fonctionner correctement sur chaque module.
+- Le schéma et les données de démo sont dans `init.sql` (racine). Postgres ne l'exécute **que** sur un volume vierge.
+- Aucun service ne crée les tables : auth-service et permission-service sont en `ddl-auto=none`, mcp-service aussi. Dans core-service, les lignes `%dev.spring.jpa.hibernate.ddl-auto=update` / `%prod...=validate` sont une syntaxe Quarkus ignorée par Spring ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)) : en pratique, rien n'est généré.
+- Il n'y a pas d'outil de migration (Flyway/Liquibase) : les évolutions de schéma sont des scripts SQL idempotents dans `migrations/`, appliqués à la main ([#96](https://github.com/TheHexaLab/MoodIT/issues/96)).
 
-## Ouvrir les projets
+| Script | Effet |
+|---|---|
+| `migrations/2026-07-12_audit_log.sql` | Extension `pg_trgm` + table `Audit_Log` (+ index) |
+| `migrations/2026-07-14_hash_codes.sql` | Élargit `verification_code` / `reset_code` à `VARCHAR(64)` (codes hachés HMAC) |
+| `migrations/2026-10-12_device_key.sql` | Table `Device_Key` (clés publiques d'appareil du vocal chiffré) |
 
-### Core-Service
+### Base locale existante (volume créé avant un changement de schéma)
 
-Navigation IntelliJ :
+Deux options :
 
-```text
-File → Open
+1. **Repartir de zéro** (perd les données locales) : `docker compose -f docker-compose-dev.yml down -v` puis `up -d`. Le `init.sql` courant contient déjà toutes les tables, dont `Device_Key` et `Audit_Log`.
+2. **Appliquer les scripts manquants** (idempotents, rejouables) :
+
+```bash
+docker exec -i moodit_postgres psql -U postgres -d moodit_db < migrations/2026-07-12_audit_log.sql
+docker exec -i moodit_postgres psql -U postgres -d moodit_db < migrations/2026-07-14_hash_codes.sql
+docker exec -i moodit_postgres psql -U postgres -d moodit_db < migrations/2026-10-12_device_key.sql
 ```
 
-Sélectionner :
+Adapter `-U` / `-d` à `POSTGRES_USER` / `POSTGRES_DB`. Sous PowerShell, la redirection `<` n'existe pas : utiliser `Get-Content migrations\2026-10-12_device_key.sql | docker exec -i moodit_postgres psql -U postgres -d moodit_db`.
 
-```text
-MoodIT/core-service/
-```
+> 💡 Symptôme typique d'une migration manquante : erreur SQL « relation "device_key" does not exist » dès qu'une fonction du vocal chiffré est utilisée, ou « value too long for type character varying(6) » au login.
 
-### Auth-Service
-
-Navigation IntelliJ :
-
-```text
-File → Open
-```
-
-Sélectionner :
-
-```text
-MoodIT/auth-service/
-```
-
-### Gateway
-
-Navigation IntelliJ :
-
-```text
-File → Open
-```
-
-Sélectionner :
-
-```text
-MoodIT/gateway/
-```
-
-### Frontend
-
-Navigation IntelliJ :
-
-```text
-File → Open
-```
-
-Sélectionner :
-
-```text
-MoodIT/frontend/
-```
+Détails du schéma : [Base de données](Base-de-données).
 
 ---
 
-## 4.1 Plugin Google Java Format
+# 5. Lancer les services
 
-> 💡 À configurer dans les fenêtres core-service, auth-service et gateway.
+## 5.1 Services et ports
+
+| Service | Port | Route gateway | Requis pour | Dépend de |
+|---|---|---|---|---|
+| `gateway` | 8080 | point d'entrée | tout | auth, permission, services aval |
+| `auth-service` | 8083 | `/auth/**` | connexion | Postgres, SMTP (sauf code 2FA fixe) |
+| `permission-service` | 8084 | — (appelé par gateway, core, voice) | toute requête authentifiée | Postgres |
+| `core-service` | 8081 | `/api/**`, WebSocket `/ws` (relayé par le gateway) | application | Postgres, permission, auth/voice/execution (appels internes) |
+| `mcp-service` | 8082 | `/mcp/**` | analyse MCP | Postgres, core, LLM (optionnel) |
+| `execution-service` | 8085 | `/exec/**` | questions de code | Piston |
+| `voice-service` | 8086 | `/api/voice/**` | salons vocaux | permission, core, LiveKit |
+| `frontend` (Vite) | 5173 | — | UI | gateway (proxy Vite) |
+
+Routes du gateway : `gateway/src/main/resources/application.properties` (la route `voice-service` est déclarée avant le fourre-tout `/api/**`). Le serveur Vite proxifie `/api`, `/mcp`, `/exec`, `/auth`, `/gateway` et `/ws` vers le gateway (`frontend/vite.config.ts`).
+
+Voir [Architecture](Architecture) pour les flux entre services.
+
+## 5.2 Ordre de démarrage conseillé
+
+1. `docker compose -f docker-compose-dev.yml up -d`
+2. `permission-service`
+3. `auth-service`
+4. `core-service`
+5. `voice-service`, `mcp-service`, `execution-service` (selon les besoins)
+6. `gateway`
+7. `frontend`
+
+## 5.3 Ligne de commande
+
+Dans le dossier de chaque service :
+
+```bash
+cd core-service
+./gradlew bootRun
+```
+
+Windows :
+
+```powershell
+cd core-service
+.\gradlew.bat bootRun
+```
+
+> 💡 Sous Linux/macOS, si `./gradlew` renvoie « Permission denied » : `chmod +x ./gradlew` (le fichier est committé sans bit exécutable, cf. commentaire dans `.github/workflows/tests.yml`).
+
+Frontend :
+
+```bash
+cd frontend
+npm run dev
+```
+
+> ⚠️ permission-service n'a pas la ligne `spring.profiles.active=${SPRING_PROFILES_ACTIVE:}` des autres services : lancé hors Docker, son profil `dev` n'est actif que si `SPRING_PROFILES_ACTIVE` est une vraie variable d'environnement. Impact limité (seul le niveau de log diffère).
+
+---
+
+# 6. Configuration IntelliJ
+
+> ⚠️ Ouvrir **une fenêtre IntelliJ par module** (`File → Open`, puis sélectionner le dossier) pour que les plugins et inspections fonctionnent correctement :
+>
+> - `MoodIT/gateway/`
+> - `MoodIT/auth-service/`
+> - `MoodIT/permission-service/`
+> - `MoodIT/core-service/`
+> - `MoodIT/mcp-service/`
+> - `MoodIT/execution-service/`
+> - `MoodIT/voice-service/`
+> - `MoodIT/frontend/`
+>
+> Seuls les services nécessaires à la tâche en cours doivent être ouverts. Chaque service est un projet Gradle indépendant (pas de build multi-projet à la racine).
+
+## 6.1 Plugin Google Java Format
+
+> 💡 À configurer dans chaque fenêtre de service Java.
 
 ### Installer le plugin
 
@@ -799,7 +871,7 @@ Reformat code
 
 ---
 
-## 4.2 Inspections camelCase
+## 6.2 Inspections camelCase
 
 Navigation IntelliJ :
 
@@ -815,7 +887,7 @@ Project Default
 
 ---
 
-## 4.3 Run configuration — Services
+## 6.3 Run configuration — Services
 
 >⚠️ Étape Optionnelle — IntelliJ reconnaît normalement la configuration Spring Boot automatiquement à l'ouverture d'IntelliJ dans le projet du service. N'effectuer les étapes suivantes **de cette section** que si la configuration n'a pas été détectée automatiquement après l'ouverture du fichier (**_vous n'êtes pas capable de lancer votre service avec le bouton de lancement ▶️_**).
 
@@ -840,7 +912,7 @@ Apply → OK
 
 ---
 
-## 4.4 ESLint et Prettier
+## 6.4 ESLint et Prettier
 
 > 💡 À configurer dans la fenêtre frontend.
 
@@ -876,7 +948,7 @@ On save
 
 ---
 
-## 4.5 Run configuration — Frontend
+## 6.5 Run configuration — Frontend
 
 Navigation IntelliJ :
 
@@ -894,53 +966,87 @@ Run → Edit Configurations → + → npm
 
 ---
 
-# 5. Vérification complète
+---
 
-## Services (auth-service, core-service et gateway)
+# 7. Composants optionnels
 
-### Option A — Bruno
+L'application démarre sans ces composants ; seules les fonctions concernées sont indisponibles.
 
-1. Ouvrir Bruno
-2. Ouvrir la collection :
-```text
-bruno/tests_services
+## 7.1 Vocal (voice-service + LiveKit)
+
+Prototype retirable, branche `feature/voice-chat-prototype` uniquement ([#42](https://github.com/TheHexaLab/MoodIT/issues/42)). Détails : [Salons vocaux](Salons-vocaux).
+
+1. Dans `.env`, ajouter :
+   ```env
+   VOICE_ENABLED=true
+   LIVEKIT_API_KEY=devkey
+   LIVEKIT_API_SECRET=dev-livekit-secret-change-me-32bytes-min
+   ```
+   (valeurs = replis dev de `voice-service/src/main/resources/application.properties` ; toute autre paire fonctionne si le secret fait ≥ 32 octets, puisque voice-service et le conteneur `livekit` lisent le même `.env`).
+2. Recréer le conteneur LiveKit pour qu'il prenne les clés : `docker compose -f docker-compose-dev.yml up -d livekit`.
+3. S'assurer que la table `Device_Key` existe ([section 4](#4-base-de-données--schéma-et-migrations)).
+4. Lancer `voice-service` (8086) en plus des autres services, puis **redémarrer core-service** (`VOICE_ENABLED` conditionne ses beans de présence vocale et d'annuaire des clés).
+5. Frontend : en `npm run dev`, l'UI vocale est affichée par défaut (sauf `VITE_VOICE_ENABLED=false`).
+
+> ⚠️ `deploy/livekit.yaml` annonce `127.0.0.1` comme candidat ICE : le vocal local ne fonctionne qu'entre onglets/navigateurs **de la même machine**.
+
+## 7.2 Exécution de code (execution-service + Piston)
+
+Piston n'est déclaré que dans `docker-compose-prod.yml` / `docker-compose-hetzner.yml` ; l'override `docker-compose-ci.yml` publie son port 2000 sur l'hôte. Pour l'avoir en local, reprendre les commandes du job `integration` de la CI (`.github/workflows/tests.yml`), depuis la racine :
+
+```bash
+touch .env.docker   # requis : les services du compose prod le déclarent en env_file (vide suffit)
+docker compose -f docker-compose-prod.yml -f docker-compose-ci.yml up -d --build piston
+docker compose -f docker-compose-prod.yml -f docker-compose-ci.yml run --rm piston-init
 ```
-3. Les requêtes de l'équipe devraient apparaître automatiquement, sélectionnez la requête en fonction du service que vous voulez tester.
-4. Appuyez sur le bouton `Send` et observez la réponse du service. Vous devriez voir un message qui confirme que le service est fonctionnel.
+
+- `docker compose` interpole tout le fichier prod : `FRONTEND_PORT`, `GATEWAY_PORT`, `POSTGRES_USER`, `POSTGRES_DB` doivent être définis (ils le sont dans `.env`, lu automatiquement par compose à la racine).
+- `piston-init` installe 11 paquets (12 runtimes) puis s'arrête.
+- Piston tourne en `privileged: true` (requis par isolate) ([#24](https://github.com/TheHexaLab/MoodIT/issues/24)).
+- execution-service utilise `PISTON_URL` (défaut `http://localhost:2000`). Les questions HTML/JSX/TSX ont besoin des bundles JS (`app.vendor-dir`, défaut `/app/vendor`, construit par l'étape `jsvendor` de `execution-service/Dockerfile`).
+
+Détails : [Exécution de code](Exécution-de-code).
+
+## 7.3 Analyse MCP (LLM)
+
+mcp-service appelle un LLM compatible OpenAI. Défauts de `mcp-service/src/main/resources/application.properties` : `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_MODEL=llama-3.3-70b-versatile`, `LLM_TIMEOUT_MS=60000`.
+
+- Avec `.env.example` tel quel (`LLM_API_KEY=ollama`, `LLM_BASE_URL` commenté), l'appel part vers Groq avec une clé invalide et échoue → **repli déterministe** calculé à partir des vraies stats du cours. L'analyse aboutit quand même.
+- Pour un vrai LLM local : installer Ollama sur l'hôte, tirer le modèle (`ollama pull qwen2.5:7b-instruct`, le modèle utilisé par `docker-compose-prod.yml`) et décommenter dans `.env` :
+  ```env
+  LLM_BASE_URL=http://localhost:11434/v1
+  LLM_MODEL=qwen2.5:7b-instruct
+  LLM_TIMEOUT_MS=120000
+  ```
+
+Détails : [Analyse MCP](Analyse-MCP). Configuration de prod : [Déploiement](Déploiement#8-llm) ([#33](https://github.com/TheHexaLab/MoodIT/issues/33)).
 
 ---
 
-## Frontend
+# 8. Vérification complète
 
-Ouvrir :
+## 8.1 Conteneurs et services
 
-```text
-http://localhost:5173
-```
+- `docker ps` : `moodit_postgres` est `healthy`.
+- Chaque service Spring affiche `Started <Nom>Application` dans sa console, sans exception au démarrage (une erreur de propriété non résolue ou une `IllegalStateException` de `DevFixedTwoFactorCode` indique une mauvaise configuration `.env`).
 
-La page doit se charger sans erreur dans la console navigateur (`F12`).
+## 8.2 Frontend
 
-### Option B — Frontend
+1. S'assurer que Postgres, permission-service, auth-service, core-service et gateway sont démarrés.
+2. Ouvrir `http://localhost:5173` : la page de connexion se charge sans erreur dans la console navigateur (`F12`).
+3. Créer un compte avec une adresse d'un établissement autorisé (`usherbrooke.ca` ou `cegepvicto.ca`, insérés par `init.sql`).
+4. Confirmer le courriel (code reçu par SMTP, ou `GET http://localhost:8083/auth/verify/{username}` directement sur auth-service en profil `dev`), puis se connecter avec le code 2FA (fixe si `DEV_FIXED_2FA_CODE` est défini).
 
-1. S'assurer que tous les services sont démarrés (frontend, auth-service, core-service, gateway et PostgreSQL)
+## 8.3 Bruno
 
-2. Ouvrir :
+Ouvrir dans Bruno les collections du dossier `bruno/` :
 
-```text
-http://localhost:5173
-```
+| Collection | Contenu | État |
+|---|---|---|
+| `bruno/tests_core-service` | Requêtes REST par ressource (Programs, courses, forums, Users, Roles, establishments) sur `{{baseUrl}}` | Aucun environnement Bruno n'est committé : définir `baseUrl` dans un environnement local. Les routes protégées exigent un JWT (header `Authorization: Bearer` accepté en dev, `ALLOW_LEGACY_TOKEN=true`) |
+| `bruno/tests_services` | `ws_connect` (WebSocket direct sur `ws://localhost:8081/ws?token=...`), `ws_dev_*`, `test_gateway`, `test_service_central`, `test_service_authentification` | ⚠️ Partiellement obsolète : les endpoints `/gateway/test`, `/api/test`, `/auth/test` et `/dev/ws/**` visés n'existent plus dans le code |
 
-3. Cliquer sur chaque bouton **Tester** pour vérifier la connexion à chaque service
-
-Résultat attendu :
-
-| Bouton | Message |
-|---|---|
-| Gateway | `Gateway fonctionnel!` |
-| Auth Service | `Service d'authentification fonctionnel!` |
-| Core Service + BD | `Core + BD fonctionnels!` |
-
-> 💡 Si un service est inaccessible, le message `Erreur: impossible de joindre le service` s'affichera en rouge.
+Voir [Tests et CI](Tests-et-CI) pour les tests automatisés (Gradle, Vitest, Playwright).
 
 ---
 
