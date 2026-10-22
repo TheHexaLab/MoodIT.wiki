@@ -575,7 +575,7 @@ Chaque service Spring lit ce fichier via `spring.config.import=optional:file:../
 | `DEV_FIXED_2FA_CODE` | commenté (`000000`) | Code 2FA fixe, **dev seulement** (voir [2.4](#24-code-2fa-fixe-dev-uniquement)) |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | — | Compte SMTP Gmail (mot de passe d'application de 16 caractères) pour les codes de vérification / 2FA (`spring.mail.*` de auth-service) |
 | `LLM_API_KEY` | `ollama` | Clé du LLM de mcp-service. Doit être non vide (placeholder `ollama` pour Ollama local) |
-| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_MS` | commentés | Pour pointer un Ollama de l'hôte hors Docker (voir [7.3](#73-analyse-mcp-llm)) |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT_MS` | commentés | Pour pointer un Ollama de l'hôte hors Docker (voir [7.3](#73-analyse-mcp-llm-local)) |
 | `INTERNAL_TOKEN` | — | Jeton partagé des appels service-à-service (`/internal/**`) : core, mcp, auth, execution, voice. Doit être **identique** pour tous |
 | `FRONTEND_HOST` / `FRONTEND_PORT` | `localhost` / `5173` | Hôte et port du frontend |
 | `FRONT_ORIGIN` | `http://localhost:5173` | Origine navigateur autorisée à ouvrir le WebSocket (anti-CSWSH, gateway) |
@@ -1007,19 +1007,144 @@ docker compose -f docker-compose-prod.yml -f docker-compose-ci.yml run --rm pist
 
 Détails : [Exécution de code](Exécution-de-code).
 
-## 7.3 Analyse MCP (LLM)
+## 7.3 Analyse MCP (LLM local)
 
-mcp-service appelle un LLM compatible OpenAI. Défauts de `mcp-service/src/main/resources/application.properties` : `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_MODEL=llama-3.3-70b-versatile`, `LLM_TIMEOUT_MS=60000`.
+`mcp-service` envoie les statistiques d'un cours à un LLM compatible avec l'API OpenAI (`POST {LLM_BASE_URL}/chat/completions`). En local, on fait tourner ce LLM avec **[Ollama](https://ollama.com)**, le même moteur que `docker-compose-prod.yml`. Rien ne sort de la machine.
 
-- Avec `.env.example` tel quel (`LLM_API_KEY=ollama`, `LLM_BASE_URL` commenté), l'appel part vers Groq avec une clé invalide et échoue → **repli déterministe** calculé à partir des vraies stats du cours. L'analyse aboutit quand même.
-- Pour un vrai LLM local : installer Ollama sur l'hôte, tirer le modèle (`ollama pull qwen2.5:7b-instruct`, le modèle utilisé par `docker-compose-prod.yml`) et décommenter dans `.env` :
-  ```env
-  LLM_BASE_URL=http://localhost:11434/v1
-  LLM_MODEL=qwen2.5:7b-instruct
-  LLM_TIMEOUT_MS=120000
-  ```
+> 💡 **Sans LLM**, la fonctionnalité marche quand même : si la clé est vide ou si l'appel échoue, `mcp-service` produit une analyse calculée sans IA à partir des vraies statistiques du cours (« repli déterministe »). Ce guide n'est utile que pour tester les vraies réponses du modèle.
 
-Détails : [Analyse MCP](Analyse-MCP). Configuration de prod : [Déploiement](Déploiement#8-llm) ([#33](https://github.com/TheHexaLab/MoodIT/issues/33)).
+### Configuration requise
+
+| Modèle | Téléchargement | Mémoire libre conseillée | Remarque |
+|---|---|---|---|
+| `qwen2.5:7b-instruct` | ≈ 4,7 Go | 8 Go | Modèle utilisé par `docker-compose-prod.yml` et par l'évaluation `llmEval` |
+| `qwen2.5:3b-instruct` | ≈ 1,9 Go | 4 Go | Plus léger, pour un portable sans carte graphique (réponses moins fines) |
+
+Sans carte graphique (NVIDIA, ou Apple Silicon), le modèle tourne sur le processeur : une analyse peut prendre de 30 s à plus d'une minute, et la toute première est plus lente le temps que le modèle se charge en mémoire.
+
+### Étape 1 — Installer Ollama
+
+Choisir **une** des deux options.
+
+#### Option A : Ollama installé sur la machine (recommandé)
+
+**Windows**
+
+1. Télécharger l'installateur sur https://ollama.com/download/windows et le lancer.
+2. Ollama démarre en arrière-plan (icône dans la barre des tâches) et écoute sur `http://localhost:11434`.
+
+**macOS**
+
+```bash
+brew install ollama
+brew services start ollama
+```
+
+Ou télécharger l'application sur https://ollama.com/download/mac et la lancer.
+
+**Linux**
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+```
+
+Le script installe Ollama comme service `systemd` (vérifier avec `systemctl status ollama`).
+
+#### Option B : Ollama dans Docker
+
+Utile si on ne veut rien installer sur la machine. L'image est la même que celle de `docker-compose-prod.yml` (`ollama/ollama`), mais lancée seule, avec le port publié sur l'hôte :
+
+```bash
+docker run -d --name moodit_ollama -p 11434:11434 -v ollama_data:/root/.ollama ollama/ollama
+```
+
+Avec une carte NVIDIA (et le NVIDIA Container Toolkit, inclus dans Docker Desktop + WSL 2 sous Windows), ajouter `--gpus=all` après `docker run -d`.
+
+Dans cette option, préfixer les commandes `ollama` des étapes suivantes par `docker exec -it moodit_ollama`, par exemple `docker exec -it moodit_ollama ollama pull qwen2.5:7b-instruct`.
+
+### Étape 2 — Télécharger le modèle
+
+```bash
+ollama pull qwen2.5:7b-instruct
+```
+
+(ou `qwen2.5:3b-instruct` pour la version légère). Vérifier qu'il est présent :
+
+```bash
+ollama list
+```
+
+### Étape 3 — Vérifier que l'API répond
+
+L'API compatible OpenAI d'Ollama est sous `/v1` :
+
+```bash
+curl http://localhost:11434/v1/models
+```
+
+La réponse doit lister le modèle téléchargé. Test d'une vraie génération :
+
+```bash
+curl http://localhost:11434/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen2.5:7b-instruct","messages":[{"role":"user","content":"Réponds seulement: ok"}]}'
+```
+
+Sous PowerShell, utiliser `curl.exe` au lieu de `curl` (sinon c'est l'alias `Invoke-WebRequest` qui s'exécute), ou ouvrir directement `http://localhost:11434/v1/models` dans le navigateur.
+
+### Étape 4 — Configurer `.env`
+
+Dans le `.env` à la racine du dépôt :
+
+```env
+LLM_API_KEY=ollama
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_MODEL=qwen2.5:7b-instruct
+LLM_TIMEOUT_MS=120000
+```
+
+| Variable | Pourquoi |
+|---|---|
+| `LLM_API_KEY` | **Doit être non vide.** Ollama ignore la clé, mais `mcp-service` saute l'appel au LLM si elle est vide (`OpenAiCompatibleMcpAnalysisClient`). `ollama` sert de valeur bidon |
+| `LLM_BASE_URL` | Sans elle, `mcp-service` vise Groq par défaut (`mcp-service/src/main/resources/application.properties`) |
+| `LLM_MODEL` | Doit correspondre exactement au nom affiché par `ollama list` |
+| `LLM_TIMEOUT_MS` | 120 s laisse le temps au premier appel de charger le modèle en mémoire (défaut : 60 s) |
+
+### Étape 5 — Redémarrer `mcp-service`
+
+Les variables ne sont lues qu'au démarrage : relancer `mcp-service` (bouton ▶️ d'IntelliJ ou `./gradlew bootRun` dans `mcp-service/`).
+
+### Étape 6 — Tester dans l'application
+
+1. Se connecter avec un compte qui peut gérer un cours (Administrateur ou Gardien global, ou Administrateur/Enseignant du programme du cours).
+2. Ouvrir le popup d'analyse MCP d'un cours et lancer une analyse. La progression affiche « Collecte des données du cours… », puis « Analyse par l'IA en cours… ».
+   - Si elle affiche **« IA indisponible : analyse de secours… »**, l'appel au LLM a échoué et le repli déterministe a pris le relais.
+3. Dans la console de `mcp-service` :
+   - **Aucun avertissement** : la réponse vient bien du LLM.
+   - `LLM indisponible pour l'analyse #… — repli déterministe.` : l'appel a échoué. Le message qui suit indique pourquoi (connexion refusée, délai dépassé, modèle introuvable…).
+
+### Dépannage
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| `Connection refused` dans le message de repli | Ollama n'est pas démarré, ou n'écoute pas sur 11434 | Relancer Ollama (option A) ou `docker start moodit_ollama` (option B), puis refaire l'étape 3 |
+| `model "…" not found` | `LLM_MODEL` ne correspond pas à un modèle téléchargé | `ollama list`, puis corriger `LLM_MODEL` ou faire `ollama pull` |
+| Délai dépassé (timeout) | Modèle trop lent sur cette machine, surtout au premier appel | Relancer l'analyse (le modèle reste chargé quelques minutes), augmenter `LLM_TIMEOUT_MS`, ou passer à `qwen2.5:3b-instruct` |
+| Repli immédiat, sans aucun appel | `LLM_API_KEY` vide, ou `mcp-service` pas redémarré après la modification de `.env` | Vérifier l'étape 4, puis l'étape 5 |
+| Le front n'affiche jamais le résultat | `core-service` arrêté ou `INTERNAL_TOKEN` différent entre `core-service` et `mcp-service` | Le résultat est poussé par `core-service` ; vérifier que les deux ont le même `INTERNAL_TOKEN` |
+
+### Évaluer le prompt (optionnel)
+
+`mcp-service` contient une évaluation du prompt contre un vrai modèle, exclue des tests normaux. Une fois Ollama prêt :
+
+```bash
+cd mcp-service
+./gradlew llmEval
+```
+
+Elle vise `http://localhost:11434/v1` et le modèle `qwen2.5:7b-instruct` par défaut ; elle est ignorée si Ollama ne répond pas. Voir [Tests et CI](Tests-et-CI).
+
+> 💡 La production n'utilise pas ce modèle local : voir [Déploiement](Déploiement#8-llm) et [#33](https://github.com/TheHexaLab/MoodIT/issues/33). Fonctionnement détaillé de l'analyse : [Analyse MCP](Analyse-MCP).
 
 ---
 
