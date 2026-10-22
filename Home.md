@@ -1,33 +1,55 @@
 # MoodIT — Wiki
 
-> Plateforme universitaire de collaboration et de révision.  
-> Université de Sherbrooke · Faculté de génie · Mai 2026
+> Plateforme étudiante de collaboration et de révision : forums de cours, quiz, exécution de code, salons vocaux et analyse de rétroaction par IA.
+> Université de Sherbrooke · Génie informatique · En ligne sur [moodit.ca](https://moodit.ca)
 
 ---
 
-## 📚 Documentation
+## Documentation
 
-- [Guide d'installation](https://github.com/TheHexaLab/MoodIT/wiki/Installation) — Mise en place de l'environnement de développement (Windows, macOS, Linux)
+### Démarrer
+- [Installation](Installation) : mettre en place l'environnement de développement (Windows, macOS, Linux)
+- [Contribuer](Contribuer) : issues, Kanban, branches, PR et labels
+
+### Comprendre le système
+- [Architecture](Architecture) : les services, leurs ports et le parcours d'une requête
+- [Authentification](Authentification) : inscription, 2FA, cookie de session, gateway
+- [Permissions](Permissions) : règles d'accès, rôles, ajout d'une route protégée
+- [Temps réel](Temps-réel) : WebSocket, salles, événements
+- [Base de données](Base-de-données) : schéma, données de démo, migrations
+
+### Fonctionnalités
+- [Exécution de code](Exécution-de-code) : correction des questions de code avec Piston
+- [Salons vocaux](Salons-vocaux) : LiveKit, chiffrement de bout en bout, modération
+- [Analyse MCP](Analyse-MCP) : rétroaction de cours par IA
+
+### Opérations
+- [Tests et CI](Tests-et-CI) : lancer les tests, workflows GitHub Actions
+- [Déploiement](Déploiement) : serveur Hetzner, Caddy, mises à jour
 
 ---
 
-## 🛠️ Stack technique
+## Stack technique
 
 | Couche | Technologie |
 |---|---|
-| Frontend | React 18, Vite, React Router, Axios |
-| WebSocket client | STOMP.js + SockJS |
-| Backend | Spring Boot 4.0.6, Java 25, Gradle |
-| Auth | Spring Security + JWT (JJWT 0.12) |
-| Temps réel | Spring WebSocket + STOMP |
-| ORM | Spring Data JPA + Hibernate |
-| Base de données | PostgreSQL 17 |
-| Dev local | Docker Compose |
-| Tests API | Bruno |
+| Frontend | React 19, TypeScript 6, Vite 8, React Router 7, KaTeX |
+| Tests frontend | Vitest, Testing Library, Playwright (bout en bout) |
+| Backend | Java 25, Spring Boot 4.0.6, Gradle, 7 microservices |
+| Authentification | JWT HS256 dans un cookie HttpOnly, 2FA par courriel |
+| Temps réel | WebSocket natif (protocole JSON maison) |
+| Vocal | LiveKit (SFU + TURN), `livekit-client`, chiffrement de bout en bout |
+| Exécution de code | Piston (bac à sable multilangage) |
+| IA | Client compatible OpenAI vers un modèle hébergé (Ollama en local) |
+| Base de données | PostgreSQL 16 |
+| Infrastructure | Docker Compose, Caddy (HTTPS), nginx, serveur Hetzner |
+| Tests d'API | Bruno |
+
+Les services backend : `gateway` (8080), `core-service` (8081), `mcp-service` (8082), `auth-service` (8083), `permission-service` (8084), `execution-service` (8085), `voice-service` (8086). Voir [Architecture](Architecture).
 
 ---
 
-## 👥 Équipe
+## Équipe
 
 | Membre | Rôle |
 |---|---|
@@ -40,7 +62,8 @@
 
 ---
 
-## 🔗 Liens utiles
+## Liens utiles
 
-- [Tableau Jira](https://athedev.atlassian.net/?continue=https%3A%2F%2Fathedev.atlassian.net%2Fwelcome%2Fsoftware%3FprojectId%3D10000&atlOrigin=eyJpIjoiOTk1OWM2ZmRkYzgwNDFjOGE2Yjk5NWQwZjU3N2NhN2YiLCJwIjoiamlyYS1zb2Z0d2FyZSJ9)
+- [Kanban du projet (GitHub Projects)](https://github.com/orgs/TheHexaLab/projects/1)
+- [Issues](https://github.com/TheHexaLab/MoodIT/issues)
 - [Projet Figma](https://www.figma.com/files/team/1636819460683397706/all-projects?fuid=1639303022488629269)
