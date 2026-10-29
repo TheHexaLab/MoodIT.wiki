@@ -127,7 +127,7 @@ Modèle : `deploy/env.docker.example` (son commentaire d'en-tête parle de `depl
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `postgres` / `5432` | Nom du service compose |
 | `JWT_SECRET`, `APP_SECURITY_PEPPER`, `INTERNAL_TOKEN` | `openssl rand -base64 64` | **Sans repli** en prod : un service refuse de démarrer si l'un manque (`application-prod.properties`) |
 | `JWT_EXPIRATION_MS` | `604800000` | |
-| `SPRING_PROFILES_ACTIVE` | `prod` | Active `application-prod.properties` (cookie `Secure`, `allow-legacy-token=false`, `ddl-auto=validate` pour auth/permission) |
+| `SPRING_PROFILES_ACTIVE` | `prod` | Active `application-prod.properties` (cookie `Secure`, `allow-legacy-token=false`, `ddl-auto=validate` pour auth, core, mcp et permission) |
 | `DEV_FIXED_2FA_CODE` | **ne pas définir** | auth-service refuserait de démarrer |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | compte SMTP | Mot de passe d'application Gmail |
 | `LLM_API_KEY` | `gsk_...` | Clé Groq dans le modèle actuel (voir [section 8](#8-llm)) |
@@ -262,7 +262,7 @@ docker exec -i moodit_postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < migr
 
 > ⚠️ Ne jamais supprimer le volume `postgres_data` en prod.
 >
-> ⚠️ Les en-têtes des migrations affirment que core-service tourne en `ddl-auto=validate` et refuserait de démarrer sans la table. En réalité, la ligne `%prod.spring.jpa.hibernate.ddl-auto=validate` de `core-service/src/main/resources/application.properties` est ignorée par Spring ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)) et `core-service/src/main/resources/application-prod.properties` ne définit pas `ddl-auto` : une table manquante provoquera des **erreurs à l'exécution**, pas un échec au démarrage. auth-service et permission-service sont bien en `validate` sous `prod`.
+> ⚠️ auth-service, core-service, mcp-service et permission-service tournent en `ddl-auto=validate` sous `prod` ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)) : une migration oubliée les empêche de **démarrer**. Appliquer les migrations avant de redéployer les images ; si un service refuse de démarrer, son journal nomme la table ou la colonne manquante.
 
 ---
 
@@ -316,7 +316,6 @@ Dimensionnement (`deploy/DEPLOY.md`) : environ 3,5–4 Go observés sur 8 Go, gr
 |---|---|
 | Pas d'environnement de préproduction | [#91](https://github.com/TheHexaLab/MoodIT/issues/91) |
 | Migrations manuelles, pas de Flyway | [#96](https://github.com/TheHexaLab/MoodIT/issues/96) |
-| Préfixes `%dev.` / `%prod.` jamais appliqués dans core-service | [#27](https://github.com/TheHexaLab/MoodIT/issues/27) |
 | Piston en `privileged` | [#24](https://github.com/TheHexaLab/MoodIT/issues/24) |
 | LLM : Groq dans le dépôt vs modèle hébergé annoncé | [#33](https://github.com/TheHexaLab/MoodIT/issues/33) |
 | Vocal pas encore fusionné dans `main` | [#42](https://github.com/TheHexaLab/MoodIT/issues/42) |

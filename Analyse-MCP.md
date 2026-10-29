@@ -12,7 +12,7 @@ Voir aussi : [Architecture](Architecture), [Permissions](Permissions), [Temps-r�
 |---|---|---|
 | Port | `MCP_SERVICE_PORT` (défaut `8082`) | `mcp-service/src/main/resources/application.properties` |
 | Route gateway | `/mcp/**` → mcp-service (sans strip, pas de préfixe `/api`) | `gateway/src/main/resources/application.properties` |
-| Base de données | **partagée** avec core (`ddl-auto=none`) : lit `Course`, `User_`, `Post`, `Attempt`… et écrit `MCP_Response`, `Audit_Log` | `application.properties`, `init.sql` |
+| Base de données | **partagée** avec core (`ddl-auto=none`, `validate` sous `prod`) : lit `Course`, `User_`, `Post`, `Attempt`… et écrit `MCP_Response`, `Audit_Log` | `application.properties`, `application-prod.properties`, `init.sql` |
 | Autorisation | permission-service, `canManageCourseContent` | `permission-service/.../PermissionService.java` |
 
 **Qui peut lancer et lire une analyse ?** Un Administrateur ou un Gardien **global**, ou un Administrateur ou un Enseignant d'un programme qui contient le cours. Le contrôle est fait **uniquement** par le permission-service (règles `mcpRule`) : mcp-service ne revérifie pas les rôles et n'utilise `X-User-Email` que pour identifier l'utilisateur courant.

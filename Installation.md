@@ -694,7 +694,7 @@ livekit/livekit-server:v1.13.9   Up             0.0.0.0:7880-7881->7880-7881/tcp
 # 4. Base de données : schéma et migrations
 
 - Le schéma et les données de démo sont dans `init.sql` (racine). Postgres ne l'exécute **que** sur un volume vierge.
-- Aucun service ne crée les tables : auth-service et permission-service sont en `ddl-auto=none`, mcp-service aussi. Dans core-service, les lignes `%dev.spring.jpa.hibernate.ddl-auto=update` / `%prod...=validate` sont une syntaxe Quarkus ignorée par Spring ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)) : en pratique, rien n'est généré.
+- Aucun service ne crée les tables (`ddl-auto=none` en dev). En profil `prod`, auth, core, mcp et permission sont en `validate` : ils refusent de démarrer si une table ou une colonne manque ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)).
 - Il n'y a pas d'outil de migration (Flyway/Liquibase) : les évolutions de schéma sont des scripts SQL idempotents dans `migrations/`, appliqués à la main ([#96](https://github.com/TheHexaLab/MoodIT/issues/96)).
 
 | Script | Effet |

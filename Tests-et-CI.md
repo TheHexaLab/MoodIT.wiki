@@ -264,5 +264,3 @@ Fusionné dans `main` (PR #104). Pose automatiquement :
 | `permission-service` et `voice-service` hors matrice | Leurs tests (dont `RouteCoverageTest`) ne bloquent pas une PR | [#89](https://github.com/TheHexaLab/MoodIT/issues/89) |
 | Playwright non exécuté en CI | Régressions du vocal détectées seulement en local | [#89](https://github.com/TheHexaLab/MoodIT/issues/89) |
 | Pas de staging | Les images ne sont validées qu'en prod | [#91](https://github.com/TheHexaLab/MoodIT/issues/91) |
-| Migrations non testées automatiquement | Écart `init.sql` / `migrations/` non détecté | [#96](https://github.com/TheHexaLab/MoodIT/issues/96) |
-| `ddl-auto` de core sans effet | Aucune validation du schéma au démarrage de core | [#27](https://github.com/TheHexaLab/MoodIT/issues/27) |

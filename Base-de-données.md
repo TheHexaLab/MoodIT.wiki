@@ -72,6 +72,19 @@ Suppression : la plupart des FK sont `ON DELETE CASCADE` (ex. supprimer un `Prog
 |---|---|---|---|
 | `auth-service` | `none` | `validate` | `application.properties`, `application-prod.properties` |
 | `permission-service` | `none` | `validate` | idem |
+| `core-service` | non défini → `none` sur Postgres (`create-drop` sur H2, pour les tests `@DataJpaTest`) | `validate` | `application-prod.properties` |
+| `mcp-service` | `none` (« ne possède pas le schéma ») | `validate` | idem |
+| `execution-service`, `voice-service`, `gateway` | pas de base | — | — |
+
+Aucun service ne modifie le schéma : il vient de `init.sql` et de `migrations/`. En prod, `validate` fait vérifier par Hibernate, au démarrage, que chaque table et colonne des entités existe ; sinon le service refuse de démarrer ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)).
+
+Le job CI `schema` (`.github/workflows/tests.yml`) le vérifie sur chaque PR : il crée une base Postgres avec `init.sql` puis rejoue toutes les migrations, et démarre `auth-service`, `core-service`, `mcp-service` et `permission-service` en profil prod. Une migration oubliée fait échouer le job.
+
+> 💡 Les préfixes `%dev.` / `%prod.` (syntaxe **Quarkus**, ignorée par Spring Boot) subsistent sur des niveaux de journalisation dans `core-service`, `mcp-service` et `execution-service`, sans effet.
+
+---|---|---|---|
+| `auth-service` | `none` | `validate` | `application.properties`, `application-prod.properties` |
+| `permission-service` | `none` | `validate` | idem |
 | `mcp-service` | `none` (toujours ; « ne possède pas le schéma ») | non surchargé → `none` | `application.properties` |
 | `core-service` | **non défini** (voir ci-dessous) | **non défini** | `application.properties` |
 | `execution-service`, `voice-service`, `gateway` | pas de base | — | — |
@@ -157,6 +170,5 @@ Observées dans `init.sql` et les entités JPA :
 
 ## 7. Limites connues
 
-- `ddl-auto` inopérant dans `core-service` (préfixes Quarkus) ([#27](https://github.com/TheHexaLab/MoodIT/issues/27)).
 - Migrations manuelles sans journal d'application ; passage à Flyway prévu ([#96](https://github.com/TheHexaLab/MoodIT/issues/96)).
 - Base unique partagée : `mcp-service` et `permission-service` lisent directement les tables de `core-service` (couplage par le schéma).
