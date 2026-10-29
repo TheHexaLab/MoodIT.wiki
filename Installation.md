@@ -780,6 +780,100 @@ npm run dev
 
 > ⚠️ permission-service n'a pas la ligne `spring.profiles.active=${SPRING_PROFILES_ACTIVE:}` des autres services : lancé hors Docker, son profil `dev` n'est actif que si `SPRING_PROFILES_ACTIVE` est une vraie variable d'environnement. Impact limité (seul le niveau de log diffère).
 
+## 5.4 Scripts Windows : tout démarrer / tout arrêter
+
+Deux scripts PowerShell lancent ou arrêtent toute la pile de dev en une commande : Postgres (`docker-compose-dev.yml`), les 6 services Java (`gradlew.bat bootRun`) et le frontend (`npm run dev`). Ils ne sont pas dans le dépôt : copier les deux blocs ci-dessous dans `dev-start.ps1` et `dev-stop.ps1` à la racine du projet, puis les exclure de git localement :
+
+```powershell
+Add-Content .git\info\exclude "dev-start.ps1`ndev-stop.ps1`n.dev-pids"
+```
+
+### Utilisation
+
+```powershell
+.\dev-start.ps1   # démarre tout, ouvre http://localhost:5173 quand tout répond
+.\dev-stop.ps1    # arrête tout (les données de la BD sont conservées)
+```
+
+- Docker Desktop doit être ouvert et `.env` configuré ([2.3](#23-configurer-les-variables-denvironnement)).
+- Chaque service s'ouvre dans sa propre fenêtre PowerShell (titre = nom du service) : c'est là qu'on lit ses logs ou son erreur de démarrage.
+- `dev-start.ps1` refuse de démarrer si un des ports 8080–8085 ou 5173 est déjà pris, et attend au plus 5 minutes que tous répondent (le premier lancement compile tout, c'est plus long).
+- `voice-service` n'est pas lancé : ajouter `"voice-service"` à `$services` et `8086` à la liste des ports (dans les deux scripts) si on en a besoin.
+- Si PowerShell bloque l'exécution du script (« l'exécution de scripts est désactivée ») : `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+### `dev-start.ps1`
+
+```powershell
+# Démarre toute la pile de dev locale : Postgres (Docker), les 6 services et le frontend.
+# Chaque service s'ouvre dans sa propre fenêtre (titre = nom du service) pour lire ses logs.
+# Arrêt : .\dev-stop.ps1
+$root = $PSScriptRoot
+$ports = @(8080, 8081, 8082, 8083, 8084, 8085, 5173)
+
+# Déjà démarré ? On ne lance pas une deuxième copie (les ports seraient pris).
+$busy = $ports | Where-Object { Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue }
+if ($busy) {
+  Write-Host "Déjà en cours sur les ports : $($busy -join ', '). Lance d'abord .\dev-stop.ps1" -ForegroundColor Yellow
+  exit 1
+}
+
+Write-Host "Démarrage de Postgres..." -ForegroundColor Cyan
+docker compose -f "$root\docker-compose-dev.yml" up -d --wait
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "Docker n'a pas démarré. Docker Desktop est-il ouvert ?" -ForegroundColor Red
+  exit 1
+}
+
+$services = "auth-service", "permission-service", "core-service", "gateway", "mcp-service", "execution-service"
+$windows = @()
+foreach ($s in $services) {
+  $cmd = "`$host.UI.RawUI.WindowTitle = '$s'; .\gradlew.bat bootRun"
+  $windows += (Start-Process powershell -WorkingDirectory "$root\$s" -ArgumentList "-NoExit", "-Command", $cmd -PassThru).Id
+}
+$cmd = "`$host.UI.RawUI.WindowTitle = 'frontend'; if (-not (Test-Path node_modules)) { npm install }; npm run dev"
+$windows += (Start-Process powershell -WorkingDirectory "$root\frontend" -ArgumentList "-NoExit", "-Command", $cmd -PassThru).Id
+
+# Fenêtres à fermer par dev-stop.ps1.
+$windows | Set-Content "$root\.dev-pids"
+
+# Attend que TOUS les services et le frontend répondent, puis ouvre le navigateur (max 5 min).
+Write-Host "Démarrage des services (1re fois : quelques minutes)..." -ForegroundColor Cyan
+$deadline = (Get-Date).AddMinutes(5)
+while ((Get-Date) -lt $deadline) {
+  $down = $ports | Where-Object { -not (Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue) }
+  if (-not $down) {
+    Write-Host "Prêt ! http://localhost:5173  (code 2FA : 000000)" -ForegroundColor Green
+    Start-Process "http://localhost:5173"
+    exit 0
+  }
+  Start-Sleep -Seconds 3
+}
+Write-Host "Toujours pas prêt après 5 min (ports : $($down -join ', ')) : regarde la fenêtre de ces services pour l'erreur." -ForegroundColor Yellow
+```
+
+### `dev-stop.ps1`
+
+```powershell
+# Arrête toute la pile de dev locale lancée par dev-start.ps1 : services, frontend, Postgres.
+# Les données de la BD sont conservées (volume Docker).
+$root = $PSScriptRoot
+
+# Les applis Java tournent sous le démon Gradle (pas dans la fenêtre) : on les arrête par leur port.
+foreach ($port in 8080, 8081, 8082, 8083, 8084, 8085, 5173) {
+  Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+    ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+}
+
+# Puis on ferme les fenêtres ouvertes par dev-start.ps1.
+if (Test-Path "$root\.dev-pids") {
+  Get-Content "$root\.dev-pids" | ForEach-Object { taskkill /T /F /PID $_ 2>$null | Out-Null }
+  Remove-Item "$root\.dev-pids"
+}
+
+docker compose -f "$root\docker-compose-dev.yml" down
+Write-Host "Tout est arrêté." -ForegroundColor Green
+```
+
 ---
 
 # 6. Configuration IntelliJ
